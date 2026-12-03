@@ -1,5 +1,5 @@
 // ============================================================
-// ДОПУСК - card.js
+// ДОТОЧИ - card.js
 // Renders the 1080x1920 result card used for VK Stories / sharing.
 // Pure canvas, no external images, no fonts to load.
 // ============================================================
@@ -19,7 +19,7 @@
     const F = '"Segoe UI",system-ui,-apple-system,Roboto,sans-serif';
     const T = (s, x, y, size, col, w, al) => { c.font = (w || 700) + ' ' + size + 'px ' + F; c.fillStyle = col; c.textAlign = al || 'center'; c.fillText(s, x, y); };
 
-    c.shadowColor = '#1ee6ff'; c.shadowBlur = 40; T('ДОПУСК', W / 2, 250, 150, '#1ee6ff', 800); c.shadowBlur = 0;
+    c.shadowColor = '#1ee6ff'; c.shadowBlur = 40; T('ДОТОЧИ', W / 2, 250, 150, '#1ee6ff', 800); c.shadowBlur = 0;
     T(data.daily ? 'Задание дня · ' + data.label : 'Тренировка', W / 2, 330, 46, '#8fb4c8', 600);
     T('размер ' + data.target.toFixed(2).replace('.', ',') + ' мм', W / 2, 400, 44, '#ff2bd6', 700);
 

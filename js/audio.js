@@ -1,5 +1,5 @@
 // ============================================================
-// ДОПУСК - audio.js  (tiny WebAudio synth, no files)
+// ДОТОЧИ - audio.js  (tiny WebAudio synth, no files)
 // ============================================================
 (function (root) {
   'use strict';

@@ -1,5 +1,5 @@
 // ============================================================
-// ДОПУСК - game.js  (rendering, input, screens, sharing)
+// ДОТОЧИ - game.js  (rendering, input, screens, sharing)
 // All rules live in core.js; this file only draws and wires things up.
 // ============================================================
 (function () {
@@ -294,7 +294,7 @@
   }
   function drawHud() {
     const task = sim.task;
-    txt('ДОПУСК', 18, 34, 18, '#1ee6ff', 'left', '800');
+    txt('ДОТОЧИ', 18, 34, 18, '#1ee6ff', 'left', '800');
     txt(task.daily ? 'День · ' + Core.dayLabel(task.dayKey) : 'Тренировка', W - 18, 34, 12, '#7fa6b8', 'right');
     txt('Цель: ' + task.target.toFixed(2) + ' мм', W / 2, 70, 22, '#ff2bd6', 'center', '800');
     if (mode !== 'play' && mode !== 'ending') return;

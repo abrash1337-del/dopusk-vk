@@ -1,5 +1,5 @@
 // ============================================================
-// ДОПУСК - store.js
+// ДОТОЧИ - store.js
 // Save data: localStorage (if usable) + VK Storage (if inside VK). The
 // newest copy wins, the history of days is merged. Everything is wrapped in
 // try/catch - the game must run with no storage at all.

@@ -1,5 +1,5 @@
 // ============================================================
-// ДОПУСК - core.js
+// ДОТОЧИ - core.js
 // Pure game logic (no DOM, no VK): daily task, simulation, scoring, streaks,
 // share text. Loaded by the browser as a plain script and by the Node tests
 // via require().
@@ -148,7 +148,7 @@
   function fmtMm(v, digits) { return v.toFixed(digits == null ? 3 : digits).replace('.', ','); }
   function shareText(opts) {
     const r = opts.result;
-    const head = 'ДОПУСК · ' + (opts.daily ? opts.label : 'тренировка');
+    const head = 'ДОТОЧИ · ' + (opts.daily ? opts.label : 'тренировка');
     const lines = [head, 'Отклонение ' + fmtMm(r.mean) + ' мм · ' + r.grade.name, r.grid];
     if (opts.streak > 1) lines.push('🔥 Серия: ' + opts.streak + ' дн.');
     lines.push('Сможешь точнее?');

@@ -1,5 +1,5 @@
 // ============================================================
-// ДОПУСК - vk.js
+// ДОТОЧИ - vk.js
 // Thin, fully guarded adapter around VK Bridge. Outside VK (local test, any
 // browser) `ready` stays false and every method resolves { ok:false } -
 // the game then uses its non-VK fallbacks (Web Share / clipboard).
