@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b0f1a">
+<title>ДОПУСК</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <button id="bSound" class="sound" aria-label="Звук">🔊</button>
+  <div id="ui">
+    <div class="card" id="menu">
+      <h1>ДОПУСК</h1>
+      <p class="sub">Доведи деталь до размера. Одна попытка в день — у всех одна и та же заготовка.</p>
+      <div id="dailyBox"></div>
+      <div id="streakRow" class="streak"></div>
+      <button id="bPlay" class="primary">ИГРАТЬ</button>
+      <button id="bTrain" class="alt">Тренировка</button>
+      <div class="row vk-only">
+        <button id="bBoard" class="ghost">🏆 Рейтинг</button>
+        <button id="bInvite" class="ghost">👥 Позвать</button>
+        <button id="bFav" class="ghost">⭐ В избранное</button>
+      </div>
+      <p id="help" class="help">Держи экран (или пробел) — резец врезается глубже. Дольше держишь — быстрее подача, короткие касания — точная доводка. Три прохода, сточенное не вернуть.</p>
+    </div>
+    <div class="card hidden" id="result">
+      <div id="rTitle" class="rtitle"></div>
+      <div id="rDev" class="big"></div>
+      <div id="rGrade" class="grade"></div>
+      <div id="rGrid" class="grid"></div>
+      <p id="rNote"></p>
+      <div class="row">
+        <button id="bShare" class="primary">Поделиться</button>
+        <button id="bWall" class="ghost vk-only">На стену</button>
+      </div>
+      <div class="row">
+        <button id="bBoard2" class="ghost vk-only">🏆 Рейтинг друзей</button>
+      </div>
+      <div class="row">
+        <button id="bAgain" class="alt">Ещё раз</button>
+        <button id="bMenu" class="ghost">Меню</button>
+      </div>
+      <textarea id="rText" class="hidden" readonly></textarea>
+    </div>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+</div>
+<script src="js/vendor/vk-bridge.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/core.js"></script>
+<script src="js/store.js"></script>
+<script src="js/vk.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/card.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
