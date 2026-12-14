@@ -19,12 +19,15 @@
       <div id="streakRow" class="streak"></div>
       <button id="bPlay" class="primary">ИГРАТЬ</button>
       <button id="bTrain" class="alt">Тренировка</button>
+      <div class="tools"><div id="toolRow" class="toolRow"></div><div id="toolInfo" class="toolInfo"></div></div>
+      <button id="bBonusM" class="bonus hidden">🎁 Бонусная попытка · реклама</button>
+      <button id="bBuyM" class="buy hidden"></button>
       <div class="row vk-only">
         <button id="bBoard" class="ghost">🏆 Рейтинг</button>
         <button id="bInvite" class="ghost">👥 Позвать</button>
         <button id="bFav" class="ghost">⭐ В избранное</button>
       </div>
-      <p id="help" class="help">Держи экран (или пробел) — резец врезается глубже. Дольше держишь — быстрее подача, короткие касания — точная доводка. Три прохода, сточенное не вернуть.</p>
+      <p id="help" class="help">Держи экран (или пробел) — резец врезается глубже. Дольше держишь — быстрее подача, короткие касания — точная доводка. Три прохода, сточенное не вернуть. На ступенях есть кнопка «Отвод» — поднимает резец. Канавку режет отдельный резец: держи — врезка, отпустил — поднимется сам.</p>
     </div>
     <div class="card hidden" id="result">
       <div id="rTitle" class="rtitle"></div>
@@ -37,6 +40,12 @@
         <button id="bWall" class="ghost vk-only">На стену</button>
       </div>
       <div class="row">
+        <button id="bBonus" class="bonus hidden">🎁 Бонусная попытка · реклама</button>
+      </div>
+      <div class="row">
+        <button id="bBuy" class="buy hidden"></button>
+      </div>
+      <div class="row">
         <button id="bBoard2" class="ghost vk-only">🏆 Рейтинг друзей</button>
       </div>
       <div class="row">
@@ -47,6 +56,7 @@
     </div>
   </div>
   <div id="toast" class="toast hidden"></div>
+  <div id="adMock" class="adMock hidden"><div><b>РЕКЛАМА</b><br>тестовая заглушка<br><span id="adT">3</span></div></div>
 </div>
 <script src="js/vendor/vk-bridge.min.js"></script>
 <script src="js/config.js"></script>

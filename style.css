@@ -30,3 +30,13 @@ button:active{transform:scale(.97)}
 textarea{width:100%;margin-top:.5em;background:#050912;color:#cde;border:1px solid #356;border-radius:.5em;font:.8em monospace;height:6em;pointer-events:auto;-webkit-user-select:text;user-select:text}
 .hidden{display:none!important}
 body:not(.vk) .vk-only{display:none!important}
+button.bonus{background:#ffb347;color:#1a1000;margin-top:.5em}
+.adMock{position:absolute;inset:0;z-index:20;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;text-align:center;color:#fff;font-size:1.2em;line-height:1.6;pointer-events:auto}
+.adMock span{font-size:2.4em;font-weight:800;color:#ffb347}
+button.buy{background:#7dffb0;color:#04180c;margin-top:.5em}
+
+.tools{margin:.35em 0 0}
+.toolRow{display:flex;gap:.25em;justify-content:center;flex-wrap:wrap}
+button.chip{background:transparent;color:#9fe;border:1px solid #356;font-weight:700;font-size:.72em;padding:.4em .55em;margin:0;border-radius:.6em}
+button.chip.on{background:#1ee6ff;color:#05101a;border-color:#1ee6ff}
+.toolInfo{font-size:.72em;color:#7f93a8;margin-top:.25em;min-height:1.2em}
