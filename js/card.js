@@ -21,7 +21,8 @@
 
     c.shadowColor = '#1ee6ff'; c.shadowBlur = 40; T('ДОТОЧИ', W / 2, 250, 150, '#1ee6ff', 800); c.shadowBlur = 0;
     T(data.daily ? 'Задание дня · ' + data.label : 'Тренировка', W / 2, 330, 46, '#8fb4c8', 600);
-    T('размер ' + data.target.toFixed(2).replace('.', ',') + ' мм', W / 2, 400, 44, '#ff2bd6', 700);
+    T(data.targetLabel || ('размер ' + data.target.toFixed(2).replace('.', ',') + ' мм'), W / 2, 400, 44, '#ff2bd6', 700);
+    if (data.kindLine) T(data.kindLine, W / 2, 462, 38, '#8fb4c8', 600);
 
     // workpiece
     const rx = 120, rw = 840, ry = 560, rh = 230;

@@ -8,14 +8,18 @@
   const W = 360, H = 640, ROD_X0 = 40, CY = 235, S = 7;
   const PASS_NAMES = ['Проход 1 · черновой', 'Проход 2 · получистовой', 'Проход 3 · чистовой'];
   const PASS_HINTS = ['держи долго — снимаем лишнее', 'ближе к цели, не спеши', 'короткие касания — точная доводка'];
+  const PASS_HINTS_X = ['снимай запас, держи выше размера', 'подходи к размеру ступеней', 'точная доводка · ОТВОД поднимает резец'];
 
   const $ = id => document.getElementById(id);
   const stage = $('stage'), cv = $('c'), ctx = cv.getContext('2d');
   const cfg = window.DOPUSK_CONFIG || {};
 
+  let trainTool = 'pass', retr = false;
+  const ptrs = new Map();
   let mode = 'boot';              // boot | menu | play | ending | result
   let sim = null, official = false, held = false, endT = 0, lastPass = 0, tAnim = 0;
   let chips = [], sparks = [], marks = [];
+  let bonusRun = false, adBusy = false, sessionRuns = 0, lastInter = Date.now();
   let lastResult = null, todayKey = Core.dayKey(Date.now()), cdTimer = null, toastTimer = null, scale = 1;
 
   // ---------------- layout ----------------
@@ -41,11 +45,76 @@
     const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
     return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0');
   }
+  const toolName = task => Core.TOOLS[task.tool].name + (task.kind === 'groove' ? ' + канавочный' : '');
   const todayTask = () => Core.taskForDay(todayKey);
   const hist = () => Store.data.history;
   function resultFromHistory(e) {
     const segs = e.g.split('');
     return { mean: e.m, max: e.m, points: e.p, grade: Core.gradeFor(e.m), segs, grid: segs.map(c => Core.SEG_EMOJI[c]).join('') };
+  }
+
+  // ---------------- ads ----------------
+  // Rewarded ad = one bonus attempt per day (the better result counts).
+  // Interstitial ad = shown when the player starts another run, not more often than every 2 minutes.
+  // Outside VK there are no ads (a local test build shows a 3 s stub instead).
+  const MOCK_ADS = !!cfg.MOCK_ADS || /[?&]adsmock=1/.test(location.search) || location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  const adsOn = () => VKX.ready || MOCK_ADS;
+  function mockAd() {
+    return new Promise(res => {
+      let n = 3; const box = $('adMock'), t = $('adT'); t.textContent = n; show('adMock', true);
+      const iv = setInterval(() => { n--; t.textContent = n; if (n <= 0) { clearInterval(iv); show('adMock', false); res(true); } }, 1000);
+    });
+  }
+  async function runAd(fmt) {
+    if (!adsOn() || adBusy) return false;
+    adBusy = true;
+    const wasMuted = Store.data.muted; Sfx.setMuted(true);
+    try { return VKX.ready ? await VKX.adShow(fmt) : await mockAd(); }
+    catch (e) { return false; }
+    finally { Sfx.setMuted(wasMuted); adBusy = false; }
+  }
+  async function maybeInterstitial() {
+    if (!adsOn() || sessionRuns < 1 || Date.now() - lastInter < (VKX.ready ? 120000 : 8000)) return;
+    lastInter = Date.now();
+    await runAd('interstitial');
+  }
+  const bonusLeft = () => { const k = Core.dayKey(Date.now()); return adsOn() && !!hist()[k] && Store.data.bonus !== k; };
+  async function doBonus() {
+    if (!bonusLeft()) return;
+    Sfx.init(); Sfx.click();
+    const ok = await runAd('reward');
+    if (!ok) { toast('Реклама сейчас недоступна — загляни чуть позже'); return; }
+    const k = Core.dayKey(Date.now());
+    Store.data.bonus = k; Store.save(VKX, true);
+    todayKey = k; startRun(Core.taskForDay(k), true, true);
+  }
+
+  // ---------------- paid attempts (VK votes) ----------------
+  let payBusy = false;
+  const PRICE = cfg.PAY_PRICE || 3;
+  const payOn = () => VKX.payEnabled();
+  const buyLabel = () => Store.data.credits > 0 ? '▶ Бонусная попытка (куплено: ' + Store.data.credits + ')' : '💳 Ещё попытка · ' + PRICE + ' ' + (PRICE === 1 ? 'голос' : PRICE < 5 ? 'голоса' : 'голосов');
+  function refreshBuy() { const on = payOn() && !!hist()[Core.dayKey(Date.now())]; for (const id of ['bBuy', 'bBuyM']) { show(id, on); $(id).textContent = buyLabel(); } }
+  // Grants a confirmed order once: local credit first, then tell the server. If telling the server fails
+  // the order id is remembered, so the next start only consumes it again and never grants twice.
+  async function grantOrder(o) {
+    const id = String(o.orderId);
+    if (!Store.data.paid.includes(id)) { Store.data.paid.push(id); Store.data.paid = Store.data.paid.slice(-30); Store.data.credits = Math.min(50, Store.data.credits + 1); Store.save(VKX, true); }
+    await VKX.consume(id);
+  }
+  async function collectPaid() { if (!payOn()) return; try { const o = await VKX.pending('bonus_try'); if (o) { await grantOrder(o); refreshBuy(); } } catch (e) {} }
+  async function doBuy() {
+    if (payBusy) return; Sfx.init(); Sfx.click();
+    const k = Core.dayKey(Date.now()); if (!hist()[k]) return;
+    if (Store.data.credits <= 0) {
+      payBusy = true;
+      try {
+        const r = await VKX.buy('bonus_try');
+        if (!r.ok) { toast(r.reason === 'not-confirmed' ? 'Оплата ещё обрабатывается — загляни через минуту' : 'Покупка не состоялась'); return; }
+        await grantOrder(r.order);
+      } finally { payBusy = false; }
+    }
+    if (Store.data.credits > 0) { Store.data.credits--; Store.save(VKX, true); todayKey = k; startRun(Core.taskForDay(k), true, true); }
   }
 
   // ---------------- screens ----------------
@@ -59,11 +128,11 @@
     const box = $('dailyBox');
     if (played) {
       const r = resultFromHistory(played);
-      box.innerHTML = '<p>Сегодня: <b>' + Core.fmtMm(r.mean) + ' мм</b> · ' + r.grade.name + '</p><div class="grid">' + r.grid + '</div>' +
+      box.innerHTML = '<p>' + Core.KINDS[task.kind].name + ' · ' + toolName(task) + '</p><p>Сегодня: <b>' + Core.fmtMm(r.mean) + ' мм</b> · ' + r.grade.name + '</p><div class="grid">' + r.grid + '</div>' +
         '<p>Новое задание через <span class="cd" id="cd">' + fmtClock(Core.msUntilNextDay(Date.now())) + '</span></p>';
       $('bPlay').textContent = 'Показать результат';
     } else {
-      box.innerHTML = '<p>Задание дня: размер <b>' + task.target.toFixed(2).replace('.', ',') + ' мм</b></p>';
+      box.innerHTML = '<p>Задание дня: <b>' + Core.KINDS[task.kind].name + '</b> · резец <b>' + toolName(task) + '</b><br>' + Core.targetLabel(task) + '</p>';
       $('bPlay').textContent = 'ИГРАТЬ';
     }
     // streak + last 7 days
@@ -76,6 +145,7 @@
     }
     $('streakRow').innerHTML = '<span>🔥 ' + st + '</span>' + dots;
     show('help', !Store.data.seenHelp || !played);
+    show('bBonusM', bonusLeft()); refreshBuy(); drawToolRow();
     clearInterval(cdTimer);
     cdTimer = setInterval(() => {
       if (mode !== 'menu') return;
@@ -86,10 +156,11 @@
     }, 1000);
   }
 
-  function startRun(task, isOfficial) {
+  function startRun(task, isOfficial, isBonus) {
     Sfx.init();
+    bonusRun = !!isBonus;
     official = isOfficial; sim = new Core.Sim(task); marks = makeMarks(task.seed);
-    chips = []; sparks = []; held = false; lastPass = 0; endT = 0;
+    chips = []; sparks = []; ptrs.clear(); held = false; retr = false; lastPass = 0; endT = 0;
     show('menu', false); show('result', false);
     mode = 'play';
     if (!Store.data.seenHelp) { Store.data.seenHelp = true; Store.save(VKX); }
@@ -97,13 +168,20 @@
 
   function finishRun() {
     const res = sim.result(), task = sim.task;
-    let streak = 0;
+    let streak = 0, shown = res, bonusNote = '';
+    sessionRuns++;
     if (official) {
-      Store.data.history = Core.pruneHistory(Core.recordDaily(hist(), task.dayKey, res), todayKey, 60);
+      const before = hist()[task.dayKey];
+      Store.data.history = Core.pruneHistory((bonusRun ? Core.recordDailyBetter : Core.recordDaily)(hist(), task.dayKey, res), todayKey, 60);
       Store.save(VKX, true);   // flush to VK Storage right away - the player may close the game on the result screen
+      if (bonusRun && before) {
+        const kept = hist()[task.dayKey];
+        if (kept && kept.m < res.mean) { shown = resultFromHistory(kept); bonusNote = 'Бонусная попытка хуже — в зачёте остаётся лучший результат. '; }
+        else bonusNote = 'Бонусная попытка лучше — результат дня обновлён. ';
+      }
     }
     streak = Core.streak(hist(), Core.dayKey(Date.now()));
-    lastResult = { res, task, official, streak };
+    lastResult = { res: shown, task, official, streak, bonusNote };
     Sfx.cut(0); Sfx.result(res.grade.id);
     VKX.notify(res.grade.id === 'scrap' ? 'warning' : 'success');
     showResult();
@@ -111,13 +189,14 @@
 
   function showResult() {
     mode = 'result';
-    const { res, task, official: off, streak } = lastResult;
+    const { res, task, official: off, streak, bonusNote } = lastResult;
     show('menu', false); show('result', true);
-    $('rTitle').textContent = (off ? 'ЗАДАНИЕ ДНЯ · ' + Core.dayLabel(task.dayKey) : 'ТРЕНИРОВКА') + ' · размер ' + task.target.toFixed(2).replace('.', ',') + ' мм';
+    show('bBonus', off && bonusLeft()); refreshBuy();
+    $('rTitle').textContent = (off ? 'ЗАДАНИЕ ДНЯ · ' + Core.dayLabel(task.dayKey) : 'ТРЕНИРОВКА') + ' · ' + Core.KINDS[task.kind].name + ' · ' + toolName(task);
     $('rDev').textContent = 'Отклонение ' + Core.fmtMm(res.mean) + ' мм';
     const g = $('rGrade'); g.textContent = res.grade.name + ' · ' + res.points + ' очк.'; g.style.color = res.grade.color;
     $('rGrid').textContent = res.grid;
-    $('rNote').textContent = (res.mean <= 0.05 ? 'Отличная работа, мастер!' : res.mean <= 0.30 ? 'Неплохо — можно точнее.' : 'Мастер, не горячись. Перебор не вернуть.') +
+    $('rNote').textContent = (bonusNote || '') + (res.mean <= 0.05 ? 'Отличная работа, мастер!' : res.mean <= 0.30 ? 'Неплохо — можно точнее.' : 'Мастер, не горячись. Перебор не вернуть.') +
       (off ? (streak > 1 ? ' Серия: ' + streak + ' дн.' : '') : ' Тренировка в зачёт не идёт.');
     $('bShare').textContent = VKX.ready ? 'В историю' : 'Поделиться';
     $('rText').classList.add('hidden');
@@ -126,12 +205,12 @@
   // ---------------- sharing ----------------
   function cardData() {
     const { res, task, official: off, streak } = lastResult;
-    return { daily: off, label: Core.dayLabel(task.dayKey || todayKey), target: task.target, mean: res.mean, grade: res.grade,
+    return { daily: off, label: Core.dayLabel(task.dayKey || todayKey), targetLabel: Core.targetLabel(task), kindLine: Core.KINDS[task.kind].name + ' · резец ' + toolName(task), target: task.target, mean: res.mean, grade: res.grade,
       points: res.points, segs: res.segs, streak, where: cfg.GAME_NAME_ON_CARD };
   }
   function textData() {
     const { res, task, official: off, streak } = lastResult;
-    return { result: res, daily: off, label: Core.dayLabel(task.dayKey || todayKey), streak, link: VKX.appLink() };
+    return { result: res, daily: off, label: Core.dayLabel(task.dayKey || todayKey), kindName: Core.KINDS[task.kind].name, toolName: toolName(task), streak, link: VKX.appLink() };
   }
   async function doShare() {
     if (!lastResult) return;
@@ -180,15 +259,29 @@
   }
 
   // ---------------- input ----------------
+  // Dive (hold anywhere) and, on steps / groove tasks, ОТВОД (the left part of the bottom bar) raises the tool.
+  const BAR_Y = 540, RET_X1 = 134;
+  function lx(e) { const r = stage.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; }
+  function recalc() { held = false; retr = false; for (const v of ptrs.values()) { if (v === 'd') held = true; else retr = true; } }
   function press() { if (mode === 'play') { held = true; Sfx.init(); } }
-  function release() { held = false; }
-  stage.addEventListener('pointerdown', e => { if (mode === 'play') { e.preventDefault(); press(); } });
-  window.addEventListener('pointerup', release);
-  window.addEventListener('pointercancel', release);
+  function release() { ptrs.clear(); held = false; retr = false; }
+  stage.addEventListener('pointerdown', e => {
+    if (mode !== 'play') return; e.preventDefault();
+    const p = lx(e); ptrs.set(e.pointerId, sim && sim.hasRetract && p.y >= BAR_Y && p.x < RET_X1 ? 'r' : 'd'); Sfx.init(); recalc();
+  });
+  const up = e => { ptrs.delete(e.pointerId); recalc(); };
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
   window.addEventListener('blur', release);
   document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
-  window.addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) press(); } });
-  window.addEventListener('keyup', e => { if (e.code === 'Space') release(); });
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) press(); }
+    else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'ShiftLeft') { e.preventDefault(); retr = true; }
+  });
+  window.addEventListener('keyup', e => {
+    if (e.code === 'Space') held = false;
+    else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'ShiftLeft') retr = false;
+  });
 
   $('bPlay').onclick = () => {
     Sfx.init(); Sfx.click();
@@ -199,8 +292,14 @@
       showResult();
     } else { todayKey = Core.dayKey(Date.now()); startRun(todayTask(), true); }
   };
-  $('bTrain').onclick = () => { Sfx.init(); Sfx.click(); startRun(Core.taskRandom(), false); };
-  $('bAgain').onclick = () => { Sfx.click(); startRun(Core.taskRandom(), false); };
+  $('bTrain').onclick = async () => { Sfx.init(); Sfx.click(); await maybeInterstitial(); startRun(Core.taskRandom(null, trainTool), false); };
+  $('bAgain').onclick = async () => { Sfx.click(); await maybeInterstitial(); startRun(Core.taskRandom(null, trainTool), false); };
+  function drawToolRow() {
+    $('toolRow').innerHTML = Core.TOOL_ORDER.map(id => '<button class="chip' + (id === trainTool ? ' on' : '') + '" data-tool="' + id + '">' + Core.TOOLS[id].name + '</button>').join('');
+    $('toolInfo').textContent = 'Резец в тренировке: ' + Core.TOOLS[trainTool].name.toLowerCase() + ' — ' + Core.TOOLS[trainTool].info;
+  }
+  $('toolRow').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (!b) return; trainTool = b.dataset.tool; Sfx.init(); Sfx.click(); drawToolRow(); });
+  $('bBonus').onclick = doBonus; $('bBonusM').onclick = doBonus; $('bBuy').onclick = doBuy; $('bBuyM').onclick = doBuy;
   $('bMenu').onclick = () => { Sfx.click(); showMenu(); };
   $('bShare').onclick = doShare;
   $('bWall').onclick = doWall;
@@ -221,14 +320,14 @@
   function update(dt) {
     tAnim += dt;
     if (mode === 'play') {
-      sim.step(dt, held);
+      sim.step(dt, held, retr);
       for (const f of sim.fx) {
         if (Math.random() < Math.min(1, 0.25 + f.removed * 1.5))
           chips.push({ x: ROD_X0 + f.i, y: CY - sim.toolD * S / 2, vx: (Math.random() - .3) * 30 * -sim.dir(), vy: -20 - Math.random() * 50, life: .5 + Math.random() * .4 });
       }
       if (held && sim.cuttingNow && Math.random() < 0.5)
         sparks.push({ x: ROD_X0 + sim.toolX, y: CY - sim.toolD * S / 2, vx: (Math.random() - .5) * 60, vy: -30 - Math.random() * 40, life: .25 });
-      Sfx.cut(sim.cuttingNow ? 1 : 0, Core.feedRate(sim.holdT) / C.FEED_MAX);
+      Sfx.cut(sim.cuttingNow ? 1 : 0, sim.feed() / sim.tool.fmax);
       if (sim.passIdx !== lastPass && !sim.done) { lastPass = sim.passIdx; Sfx.passDone(); VKX.tap('light'); }
       if (sim.done) { mode = 'ending'; endT = 0.9; held = false; Sfx.cut(0); }
     } else if (mode === 'ending') {
@@ -274,18 +373,23 @@
     ctx.fillStyle = g; ctx.fillRect(ROD_X0 - 8, CY - sim.task.d0 * S / 2 - 6, 8, sim.task.d0 * S + 12);
   }
   function drawTarget() {
-    const t = sim.task.target, y0 = CY - t * S / 2, y1 = CY + t * S / 2;
-    ctx.fillStyle = 'rgba(255,43,214,0.10)';
-    ctx.fillRect(ROD_X0 - 12, y0 - 0.05 * S, C.ROD_LEN + 24, 0.1 * S); ctx.fillRect(ROD_X0 - 12, y1 - 0.05 * S, C.ROD_LEN + 24, 0.1 * S);
-    ctx.strokeStyle = '#ff2bd6'; ctx.lineWidth = 1; ctx.setLineDash([5, 4]);
-    for (const y of [y0, y1]) { ctx.beginPath(); ctx.moveTo(ROD_X0 - 12, y); ctx.lineTo(ROD_X0 + C.ROD_LEN + 12, y); ctx.stroke(); }
+    const tg = sim.task.tgt, X0 = ROD_X0 - 12, X1 = ROD_X0 + C.ROD_LEN + 12;
+    for (const sg of [-1, 1]) {
+      const path = () => { ctx.beginPath(); ctx.moveTo(X0, CY + sg * tg[0] * S / 2); for (let i = 0; i < C.ROD_LEN; i++) ctx.lineTo(ROD_X0 + i, CY + sg * tg[i] * S / 2); ctx.lineTo(X1, CY + sg * tg[C.ROD_LEN - 1] * S / 2); };
+      ctx.strokeStyle = 'rgba(255,43,214,0.14)'; ctx.lineWidth = 0.1 * S * 2; ctx.setLineDash([]); path(); ctx.stroke();
+      ctx.strokeStyle = '#ff2bd6'; ctx.lineWidth = 1; ctx.setLineDash([5, 4]); path(); ctx.stroke();
+    }
     ctx.setLineDash([]);
   }
+  const TOOL_COL = { pass: ['#ffb347', '#ff7a2b'], finish: ['#ffe27a', '#ffc21f'], rough: ['#ff8a8a', '#ff4d4d'], groove: ['#7ae8ff', '#1ee6ff'] };
   function drawTool() {
     if (mode !== 'play' && mode !== 'ending') return;
-    const x = ROD_X0 + sim.toolX, y = CY - sim.toolD * S / 2;
-    ctx.fillStyle = held ? '#ff7a2b' : '#ffb347';
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 9, y - 34); ctx.lineTo(x + 14, y - 34); ctx.closePath(); ctx.fill();
+    const x = ROD_X0 + sim.toolX, y = CY - sim.toolD * S / 2, h = sim.tool.half, col = TOOL_COL[sim.tool.id] || TOOL_COL.pass;
+    ctx.fillStyle = held ? col[1] : col[0];
+    ctx.beginPath();
+    if (sim.tool.id === 'groove') { ctx.moveTo(x - h - 0.5, y); ctx.lineTo(x + h + 0.5, y); ctx.lineTo(x + h + 0.5, y - 34); ctx.lineTo(x - h - 0.5, y - 34); }
+    else { ctx.moveTo(x - h, y); ctx.lineTo(x + h, y); ctx.lineTo(x + h + 6 + h * 1.5, y - 34); ctx.lineTo(x - h - 6 - h * 1.5, y - 34); }
+    ctx.closePath(); ctx.fill();
     ctx.fillStyle = '#2a3347'; ctx.fillRect(x - 14, y - 70, 28, 38);
   }
   function drawFx() {
@@ -296,27 +400,35 @@
     const task = sim.task;
     txt('ДОТОЧИ', 18, 34, 18, '#1ee6ff', 'left', '800');
     txt(task.daily ? 'День · ' + Core.dayLabel(task.dayKey) : 'Тренировка', W - 18, 34, 12, '#7fa6b8', 'right');
-    txt('Цель: ' + task.target.toFixed(2) + ' мм', W / 2, 70, 22, '#ff2bd6', 'center', '800');
+    txt(Core.targetLabel(task), W / 2, 70, task.kind === 'plain' || task.kind === 'runout' ? 22 : 18, '#ff2bd6', 'center', '800');
+    txt(Core.KINDS[task.kind].name + ' · ' + sim.tool.name, W / 2, 52, 11, '#7fa6b8', 'center');
     if (mode !== 'play' && mode !== 'ending') return;
-    const pi = Math.min(sim.passIdx, C.PASSES - 1);
-    txt(PASS_NAMES[pi], W / 2, 92, 13, '#9fb8c8', 'center');
-    for (let i = 0; i < C.PASSES; i++) { ctx.fillStyle = i < sim.passIdx ? '#1ee6ff' : i === sim.passIdx ? '#ff7a2b' : '#243044'; ctx.beginPath(); ctx.arc(W / 2 - 16 + i * 16, 106, 4, 0, 6.3); ctx.fill(); }
-    const k = Math.max(0, Math.min(1, (sim.passT - C.LEAD) / C.TRAV));
-    ctx.fillStyle = '#16203a'; ctx.fillRect(W / 2 - 60, 118, 120, 3); ctx.fillStyle = '#ff7a2b'; ctx.fillRect(W / 2 - 60, 118, 120 * k, 3);
-    txt(sim.passT < C.LEAD && sim.passIdx < C.PASSES ? 'Подготовь глубину…' : PASS_HINTS[pi], W / 2, 142, 12, '#ffb347', 'center');
-    const dlt = sim.toolD - task.target, ok = Math.abs(dlt) <= 0.05;
+    const pi = Math.min(sim.passIdx, C.PASSES - 1), gk = task.kind === 'groove', stage2 = sim.phase !== 'turn';
+    txt(sim.phase === 'swap' ? 'СМЕНА РЕЗЦА' : sim.phase === 'groove' ? 'Канавка · канавочный резец' : PASS_NAMES[pi], W / 2, 92, 13, stage2 ? '#7ae8ff' : '#9fb8c8', 'center');
+    const nd = gk ? C.PASSES + 1 : C.PASSES, cur = stage2 ? C.PASSES : sim.passIdx;
+    for (let i = 0; i < nd; i++) { ctx.fillStyle = i < cur ? '#1ee6ff' : i === cur ? '#ff7a2b' : '#243044'; ctx.beginPath(); ctx.arc(W / 2 - (nd - 1) * 8 + i * 16, 106, 4, 0, 6.3); ctx.fill(); }
+    const k = sim.phase === 'groove' ? Math.min(1, sim.gT / C.GROOVE_TIME) : stage2 ? 0 : Math.max(0, Math.min(1, (sim.passT - C.LEAD) / C.TRAV));
+    ctx.fillStyle = '#16203a'; ctx.fillRect(W / 2 - 60, 118, 120, 3); ctx.fillStyle = stage2 ? '#7ae8ff' : '#ff7a2b'; ctx.fillRect(W / 2 - 60, 118, 120 * k, 3);
+    txt(sim.phase === 'swap' ? 'Вал готов — ставим канавочный резец' : sim.phase === 'groove' ? 'держи — врезка · отпустил — резец сам поднимется' : sim.passT < C.LEAD && sim.passIdx < C.PASSES ? 'Подготовь глубину…' : (sim.hasRetract ? PASS_HINTS_X : PASS_HINTS)[pi], W / 2, 142, 12, stage2 ? '#7ae8ff' : '#ffb347', 'center');
+    const dlt = sim.toolD - sim.targetHere(), ok = Math.abs(dlt) <= 0.05;
     const bx = 30, by = 392, bw = W - 60, bh = 112;
     ctx.fillStyle = '#060a14'; ctx.strokeStyle = held ? '#ff7a2b' : '#243044'; ctx.lineWidth = 2;
     rr(bx, by, bw, bh, 14); ctx.fill(); ctx.stroke();
     txt('РАЗМЕР НА РЕЗЦЕ', W / 2, by + 24, 11, '#6f8aa0', 'center');
     txt(sim.toolD.toFixed(2), W / 2, by + 72, 48, ok ? '#7dffb0' : '#e8f6ff', 'center', '800');
     txt((dlt >= 0 ? '+' : '') + dlt.toFixed(2) + ' до цели', W / 2, by + 98, 14, ok ? '#7dffb0' : (dlt < 0 ? '#ff4d6d' : '#9fb8c8'), 'center');
-    txt('удерживай — подача глубже · отпусти — стоп', W / 2, 540, 12, '#566a80', 'center');
-    txt('заготовка ' + task.d0.toFixed(1) + ' мм', ROD_X0 + C.ROD_LEN, CY + task.d0 * S / 2 + 22, 11, '#566a80', 'right');
+    txt(sim.phase === 'groove' ? 'держи — врезка · отпусти — резец поднимется сам' : sim.hasRetract ? 'держи — глубже · отпусти — стоп · ОТВОД — выше' : 'удерживай — подача глубже · отпусти — стоп', W / 2, 540, 12, '#566a80', 'center');
+    txt('заготовка ' + (task.kind === 'runout' ? 'до ' : '') + task.d0.toFixed(1) + ' мм', ROD_X0 + C.ROD_LEN, CY + task.d0 * S / 2 + 22, 11, '#566a80', 'right');
+    const bx0 = sim.hasRetract ? RET_X1 + 6 : 30;
+    if (sim.hasRetract) {
+      ctx.fillStyle = retr ? 'rgba(125,255,176,.9)' : 'rgba(125,255,176,.12)'; rr(30, 556, RET_X1 - 30, 56, 14); ctx.fill();
+      ctx.strokeStyle = '#7dffb0'; ctx.lineWidth = 1.5; ctx.stroke();
+      txt('ОТВОД ↑', 30 + (RET_X1 - 30) / 2, 590, 15, retr ? '#04180c' : '#7dffb0', 'center', '800');
+    }
     ctx.fillStyle = held ? 'rgba(255,122,43,.9)' : 'rgba(30,230,255,.14)';
-    rr(30, 556, W - 60, 56, 14); ctx.fill();
+    rr(bx0, 556, W - 30 - bx0, 56, 14); ctx.fill();
     ctx.strokeStyle = held ? '#ffb347' : '#1ee6ff'; ctx.lineWidth = 1.5; ctx.stroke();
-    txt(held ? 'ТОЧИМ…' : 'ДЕРЖИ', W / 2, 592, 20, held ? '#fff' : '#1ee6ff', 'center', '800');
+    txt(held ? 'ТОЧИМ…' : 'ДЕРЖИ', bx0 + (W - 30 - bx0) / 2, 592, 20, held ? '#fff' : '#1ee6ff', 'center', '800');
   }
   function draw() {
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
@@ -339,16 +451,18 @@
     requestAnimationFrame(loop);
     await VKX.init();
     document.body.classList.toggle('vk', VKX.ready);
+    lastInter = Date.now();
     await Store.load(VKX);
     Sfx.setMuted(Store.data.muted);
     $('bSound').textContent = Store.data.muted ? '🔇' : '🔊';
     showMenu();
+    collectPaid();
   }
   boot();
 
   // test hooks (used by tests/smoke.js; harmless in production)
   window.__dopusk = {
     get state() { return { mode, sim, official, lastResult, todayKey }; },
-    press, release, startRun, showMenu
+    press, release, startRun, showMenu, retract(on) { retr = !!on; }
   };
 })();

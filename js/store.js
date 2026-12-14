@@ -7,13 +7,15 @@
 (function (root) {
   'use strict';
   const KEY = 'dopusk_save_v1';
-  const defaults = () => ({ v: 1, ts: 0, history: {}, muted: false, seenHelp: false, favAsked: false });
+  const defaults = () => ({ v: 1, ts: 0, history: {}, muted: false, seenHelp: false, favAsked: false, bonus: 0, credits: 0, paid: [] });
 
   function sanitize(d) {
     const out = defaults();
     if (!d || typeof d !== 'object') return out;
     out.ts = Number.isFinite(d.ts) ? d.ts : 0;
-    out.muted = !!d.muted; out.seenHelp = !!d.seenHelp; out.favAsked = !!d.favAsked;
+    out.muted = !!d.muted; out.seenHelp = !!d.seenHelp; out.favAsked = !!d.favAsked; out.bonus = Number.isInteger(d.bonus) && d.bonus > 0 ? d.bonus : 0;
+    out.credits = Number.isInteger(d.credits) ? Math.max(0, Math.min(50, d.credits)) : 0;
+    out.paid = Array.isArray(d.paid) ? d.paid.filter(x => typeof x === 'string' && /^\d{1,20}$/.test(x)).slice(-30) : [];
     if (d.history && typeof d.history === 'object') {
       for (const k of Object.keys(d.history)) {
         const e = d.history[k];
@@ -31,7 +33,9 @@
     const out = Object.assign({}, newer);
     out.history = Object.assign({}, b.history, a.history);
     out.seenHelp = a.seenHelp || b.seenHelp;
-    out.favAsked = a.favAsked || b.favAsked;
+    out.favAsked = a.favAsked || b.favAsked; out.bonus = Math.max(a.bonus, b.bonus);
+    out.paid = Array.from(new Set(b.paid.concat(a.paid))).slice(-30);
+    out.credits = newer.credits;
     return out;
   }
 
